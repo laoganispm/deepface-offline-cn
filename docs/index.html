@@ -3,7 +3,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' blob:; img-src data: blob:; style-src 'unsafe-inline'; connect-src blob:; worker-src blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
-<title>深度相面 · 此刻的你　v2.4.1</title>
+<title>深度相面 · 此刻的你　v2.4.2</title>
 <style>*{box-sizing:border-box}
 [hidden]{display:none!important}
 :root{--ink:#1b3330;--night:#092527;--paper:#faf4e8;--red:#93452f;--line:#cbb58b;--gold:#f0cf96;--serif:"Noto Serif SC","Songti SC","STSong","SimSun",serif}
@@ -526,7 +526,7 @@ dialog::backdrop{background:#041c20df}html:has(dialog[open]){overflow:hidden}
 <symbol id="clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></symbol>
 </svg>
 <header><div class="wrap nav">
-<button class="brand" id="brand" aria-label="深度相面首页"><svg viewBox="0 0 60 54" width="51" height="46" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="30" cy="27" r="17"/><path d="M2 27Q30 -2 58 27Q30 56 2 27ZM30 0v14m0 26v14M8 12l8 6m36-6-8 6M8 42l8-6m36 6-8-6"/><ellipse cx="30" cy="27" rx="10" ry="14"/><path d="M30 19q0 8 7 8-7 0-7 8 0-8-7-8 7 0 7-8" fill="currentColor"/></svg><span>深度相面</span><small class="editionLabel">v2.4.1</small></button>
+<button class="brand" id="brand" aria-label="深度相面首页"><svg viewBox="0 0 60 54" width="51" height="46" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="30" cy="27" r="17"/><path d="M2 27Q30 -2 58 27Q30 56 2 27ZM30 0v14m0 26v14M8 12l8 6m36-6-8 6M8 42l8-6m36 6-8-6"/><ellipse cx="30" cy="27" rx="10" ry="14"/><path d="M30 19q0 8 7 8-7 0-7 8 0-8-7-8 7 0 7-8" fill="currentColor"/></svg><span>深度相面</span><small class="editionLabel">v2.4.2</small></button>
 <div class="nav-right"><span class="privacy"><svg><use href="#shield"/></svg>照片只在本机处理</span><button class="link" id="history" aria-haspopup="dialog"><svg class="ico" aria-hidden="true"><use href="#clock"/></svg>我的报告</button></div></div></header>
 <input type="file" id="file" hidden accept="image/jpeg,image/png,image/webp">
 <main class="wrap">
@@ -650,7 +650,7 @@ dialog::backdrop{background:#041c20df}html:has(dialog[open]){overflow:hidden}
 <dialog id="fail" aria-labelledby="problem"><p id="problem"></p><button class="primary" id="again">换张照片</button><button class="link" id="close">关闭</button></dialog>
 <dialog id="zoom" aria-labelledby="spot"><div><b id="spot"></b><button class="link" id="dismiss">× 关闭</button></div><div id="big"></div><button class="link" id="locate" hidden>在原照中定位</button><p id="caption"></p></dialog>
 <div id="toast" role="status" hidden></div>
-<script type="text/plain" id="distribution-notice">深度相面 · DeepFace v2.4.1
+<script type="text/plain" id="distribution-notice">深度相面 · DeepFace v2.4.2
 Licensed under the Apache License 2.0. See LICENSE.
 The product is an independent recreational project.
 
@@ -1120,7 +1120,8 @@ async function analyze(src){
       m.sides[index].push(cue('mouthSmile'),cue('mouthPress'),weights.browInnerUp||0,weights.mouthShrugLower||0,
         cue('eyeSquint'),cue('browDown'),cue('browOuterUp'),cue('mouthDimple'),
         cue('mouthStretch'),weights.mouthPucker||0,weights.mouthRollLower||0,weights.jawOpen||0,
-        cue('noseSneer'),cue('mouthUpperUp'),cue('cheekSquint'))
+        cue('noseSneer'),cue('mouthUpperUp'),cue('cheekSquint'),
+        (m.points[13].y-m.points[index===0?61:291].y)/distance(m.points[61],m.points[291]))
     }
     return m
   }
@@ -1175,6 +1176,453 @@ function pieces(base,item,f){
   ctx(out).drawImage(base,sx,y,half,h,0,0,half,h)
   return out
 }
+
+// Resolve conflicting cues before writing any view. Scores are relative
+// shape estimates, not probabilities. Do not multiply mirror evidence.
+function expressionContext(v,runs,blocked=[false,false,false]){
+ if(!runs||runs.length<2||blocked[1]||blocked[2]||v.eye<.125)return null
+ const values=(k)=>runs.map(({sides:[a,b]})=>((a[k]??0)+(b[k]??0))/2)
+ const majority=(k,test)=>values(k).filter(test).length>runs.length/2
+ const above=(k,t)=>majority(k,n=>n>t)
+ const lowSmile=majority(8,n=>n<.11)
+ const smile=above(8,.38)
+ // With an open mouth the lower lip displaces the midpoint. Check how
+ // far both corners actually rise relative to the upper inner lip.
+ const bilateral=runs.filter(r=>r.sides.every(s=>Number.isFinite(s[23])&&s[23]>.035)).length>runs.length/2
+ const open=above(3,.05)&&(v.jaw||v.up||v.higher||above(3,.065))
+ const visible=!blocked[0]&&!v.browCovered
+ const low=visible&&!v.browHidden&&v.browLow&&above(13,.43)
+ const gathered=visible&&above(13,.27)&&above(12,.48)&&!v.raised
+ const tension=low||gathered
+ const narrowed=above(12,.48)
+ const veryTight=above(13,.65)&&visible&&!v.browHidden&&narrowed
+ const wide=v.eye>.38||v.raised
+ const locked=v.press||v.roll||v.pucker&&v.gap<.025
+ const jaw=v.jaw||above(19,.08)
+ const asymmetric=!!v.higher&&v.fine&&v.straight&&!v.away
+ const supported=smile||bilateral&&above(8,.16)&&!jaw
+ const raisedLip=v.lipCurl||above(11,.38)
+ let mode=''
+ if(v.down){
+   if(v.raised&&wide&&open)mode='dismay'
+   else if(low&&narrowed&&v.eye<.20&&!raisedLip)mode='rebuff'
+   else if(low&&raisedLip&&v.gap<.026)mode=veryTight?'indignant':'dispute'
+   else if(!tension&&!raisedLip&&!v.roll&&!open&&!v.away)mode='flat'
+ }else if(open&&!supported&&!v.grin&&!v.away){
+   mode=tension&&lowSmile?'firm':wide?'question':'speak'
+ }else if(locked&&!v.away&&!v.grin&&lowSmile){
+   if(tension&&narrowed&&raisedLip)mode='simmer'
+   else if(low)mode=narrowed?'distrust':'reserve'
+   else if(v.press&&(wide||v.eye>.36))mode='guard'
+   else if(narrowed&&v.eye<.245)mode='uneasy'
+   else if(v.roll&&above(18,.48))mode=raisedLip?'withhold':'reserve'
+ }else if(!v.away&&!v.grin&&!v.raised&&!locked&&lowSmile){
+   if(low&&v.lift<.08)mode=narrowed?'distrust':'doubt'
+   else if(asymmetric&&v.gap<.04)mode='uneven'
+   else if(v.up&&v.lift<.085)mode=narrowed&&v.fine?'weigh':'neutral'
+   else if(!v.up&&!v.higher&&!wide&&v.eye>=.23&&v.gap<.025)mode=narrowed?'weigh':'neutral'
+ }
+ if(!mode)return null
+ const eye=low&&narrowed?'press':low?'drawn':gathered?'keen':wide?'wide':narrowed?'narrow':'plain'
+ const lip=v.down?raisedLip?'protest':'down':open?'open':v.press?'tight':v.roll?'roll':v.pucker?'purse':asymmetric?'uneven':v.up?'arc':'still'
+ return {mode,eye,lip,low,narrowed,wide,jaw,open:!!open,asymmetric,raisedLip,veryTight,visible}
+}
+
+
+// Region-specific observations. Shared by the text, mirrors, close-ups and export.
+const upperNotes={
+ press:['眉头压低，眼周收紧','紧张 严肃 警觉','眉眼绷得紧','让人感到有些不快，像是正留意对方会不会再次避开关键的地方。','目光里有一股追问的劲，给人一点压力。','像是对刚才的说法还存着疑问，没有轻易放过那处细节。','隐隐让人觉得，今天非把这件事问个清楚不可。','不肯含糊，也担心对方轻描淡写地把事带过去。'],
+ drawn:['眉头向下收拢','严肃 认真 疑虑','眉间有顾虑','像是听到了某个难以接受的条件，还在想它会带来多大的影响。','严肃的神色很容易让旁人停下来重新斟酌措辞。','那点迟疑像是在核对，还有什么重要的地方没被提到。','已经在意起来，少了一份随口应答的轻松。','让人在意的是，眼前还有几个问题没得到回答。'],
+ keen:['眉头略压低，眼周也收紧','严肃 专注 警觉','目光有力度','目光显得集中，有种要把要紧的话说到对方心里去的郑重。','像在提醒对方别急着岔开话题，眼前这件事还没完。','看起来很在意自己说完以后，对方会给出什么样的反应。','这份认真里有点逼人的意味，让人不太敢随口敷衍。','既像在提出要求，也像在等一个能当真的答复。'],
+ wide:['眼睛睁得较开','警觉 惊讶 专注','意外来得快','像有个消息来得突然，心思一下集中到最出乎意料的那一处。','反应很快，好像有个问题要立刻问清。','隐约有些忐忑，似乎还没来得及想好怎样回答。','最初那一下反应很直接，没来得及掩饰。','像是还想听听，刚才那句话到底指的是什么。'],
+ narrow:['眼周微紧，视线集中','专注 审慎 观察','在意细枝末节','像是听见了一处值得细想的说法，暂时不愿顺着别人给的结论往下走。','像在逐句听，似乎随时会停下来问个究竟。','看起来还想再确认一次，免得把一句模棱两可的话当了真。','愿意仔细听，也给自己留着判断的余地。','像是心里还有点疑惑，在等下一句话补上遗漏。'],
+ plain:['双眼自然睁开','平静 专注 观察','安静地留意','反应比较轻，像是仍然留心眼前的事，暂时没有特别鲜明的喜恶。','给人的印象比较沉静，情绪没有急着往外露。','这一点停顿像是还在消化听到的话，拿不准接下来会怎么回答。','给人一种沉得住气的感觉，态度却还难猜。','像是把已经听到的几句话留在心里，暂时不急着选边。']
+}
+const lowerNotes={
+ open:['双唇分开','直率 认真 专注','话像是正说到一半','有种正在表达的感觉，像是还有一句最要紧的话没有说完。','像是想占住这个说话的空当，先把关键之处点明。','让人觉得还有下文，接下来也许就会说到真正在意的那件事。','心里的意见正往外说，给人很直接的印象。','有些话似乎还得再补上一句，才算把意思说完整。'],
+ protest:['嘴角向下，下唇中央顶起','不甘 不满 委屈','有话想争一争','给人的感觉是心里有些不平，既不认同这个结果，又想让别人知道自己有理由反对。','反对的意思露得比较直接，像不愿再含糊答应。','像是憋着一句替自己辩解的话，想让人听明白自己的处境。','有几分倔强，似乎这回无论如何也得问个明白。','像是还没走出刚才的失落，心里有些话很难放下。'],
+ down:['两边嘴角向下','低落 失望 保留','兴致沉下来','像是没有等到原本期待的回应，一时也不想再多费口舌。','不太想附和的意思已经露了出来。','像是原先还留着一点期待，此刻却有些落空。','像在用很轻的反应表示保留，旁人不太好再劝。','也许是还有些遗憾，眼下却不想继续谈下去了。'],
+ tight:['上下唇紧紧相压','克制 紧张 迟疑','把回答按住','像是在忍住第一反应，给自己留一小段重新考虑措辞的时间。','显得不愿轻易作出保证，像在守住最后一句答复。','这点迟疑里有顾虑，仿佛一句话出口就得承担后果。','像是知道这句话有分量，宁可不急着开口。','有一点为难，可能还没决定哪些话适合说给对方听。'],
+ roll:['下唇向内收，唇缝很窄','克制 隐忍 保留','把话咽回去','有点欲言又止，像在掂量一句真心话究竟会换来理解还是争执。','看起来守得住自己的态度，有些事不愿当场挑明。','仿佛话在心里已经说了一遍，临到要出口时又压了下去。','顾虑很具体，像是不想让别人马上摸清自己的打算。','有种把难处留给自己的感觉，像是还没找到开口的时机。'],
+ purse:['唇中央收拢','谨慎 疑虑 保留','有话没说透','像是有个意见已经到了嘴边，偏偏还要想一想值不值得说出来。','话里似乎会留有余地，想等对方先说出实情。','隐约给人一点迟疑，像是不太满意刚刚想到的说法。','像在等一个分寸恰好的开头。','一时不想把话说满，似乎还要再观察一下。'],
+ uneven:['两边唇角一高一低','含蓄 观察 保留','一点不对称的反应','给人一种似乎有所回应、又没有明白表态的感觉。那点反应很容易被各自的期待放大。','像是想接一句话，态度却没有完全露出来。','像还在等下一句话，好判断对方是随口一提还是当真。','让人感觉已经听到了，能答应多少还不好说。','像是暂时收住了意见，没有急着让谈话往某个方向走。'],
+ arc:['唇角略高，唇线起伏很轻','含蓄 保留 观察','轻微的弧度','这一点弧度像一个很轻的回应，喜恶还不够分明。','愿不愿意附和，还没有一个清楚的答案。','像是话还留在心里，没到表态的时候。','给人留下猜测的空间，像在等对方继续往下说。','反应很轻，能听出几分认同还要看接下来的话。'],
+ still:['嘴角没有明显扬起','平静 沉静 保留','没有急着回应','像是还在听，心里的态度暂时没有露出来。','这一刻看起来没有要抢着表态的意思。','心绪显得安静，像是愿意先给自己留一点时间。','像是把谈话的主动权暂时留给了对方。','这一点沉默容易让人猜测，究竟已经听懂了多少。']
+}
+
+
+// The combinations describe a possible reading of an expression in a single frame.
+// Fields: short title, impression terms, signal, central conflict, inner stake,
+// public impression, interpersonal cost, decision tension, closing thought, folk motif.
+const stances={
+ firm:[
+ '神情严肃，话里有分量','严肃 专注 坚决','像是在把立场说清楚，没打算轻轻带过。',
+ '有句话要说到对方听明白为止','最让人在意的，可能是话已经说得很清楚，对方却仍把它当成一句可以通融的客套。越怕意思被冲淡，语气就越容易压得重。',
+ '让人不敢随便接话','在需要有人明确表态的场合，这份严肃能让人很快听懂轻重。可对方若还有难言之处，也许先把解释咽了回去，留下一句含糊的“知道了”。',
+ '把事情说定，还是把话说尽','果断能止住反复试探。代价是别人也可能把坚定听成最后通牒。场面安静下来，看似再无争议，最关键的分歧却未必消失了。',
+ '这一刻显得强硬，有压迫感。藏在这股强硬下面的，或许是对含糊答复的不耐烦，尤其介意当面答应的事，转身就被搁在一旁。','言重如山'],
+ speak:[
+ '话到一半，意思还没落定','专注 认真 直率','像是正在说明一件事，暂时看不出赞成还是反对。',
+ '急着把前因后果说全','在意的也许是别人只听见了最后一句，却没听清它前面还有个条件。这时候忙着补上的几个字，可能恰恰是整句话里最不想让人漏掉的部分。',
+ '容易被误听成抢话','插进来的一句话，在自己看来是补充，在旁人听来可能像是反驳。若说到一半就有人摇头，这一刻的急切就更容易被当成不耐烦。',
+ '说清细节的代价','及时补一句，可以免得一个误会传得更远。可若总想一次把每个例外都讲全，听的人反而会记不清，到底哪一点最重要。',
+ '此刻给人的印象是急于表达。最想争取的可能只是把话说完的机会，至于最后会不会点头，这一瞬还没有给出答案。','言有未尽'],
+ question:[
+ '话里像是带着一个问号','警觉 怀疑 急切','有一点意外，像是要立刻追问一句。',
+ '一个意料之外的答案','心里也许已经有了大致的结论，刚听到的几句话却让它站不稳了。第一反应是想把那个出乎意料的地方再听一次，免得自己会错意。',
+ '好奇里有一点压力','愿意解释的人会觉得终于问到了要紧处。若对方本来就有些紧张，同样的追问也可能被听成质问，原本能说清的细节反而更难讲出来。',
+ '追问到哪一步','发现矛盾就愿意停下来求证，这是机敏的一面。可问题问得太快，容易先替人设好答案，听漏了真正出乎自己预料的缘由。',
+ '当下最明显的是惊讶里夹着疑虑。心里像是空出了一个位置，等一个说得通的解释来填上。','一问见微'],
+ distrust:[
+ '听进去了，还没信服','怀疑 审慎 戒备','有些不信服，似乎还在掂量其中的破绽。',
+ '总有一处对不上','表面上或许只差一个细节，心里牵挂的却是整件事还值不值得信。若先前听到的和眼前说的有出入，再动听的保证也很难让这份疑虑消下去。',
+ '被认真听，也像被审视','说话的人可能会不自觉地补上更多解释。有时越急着证明自己，越容易把话讲乱，正好又加深了最初那一点不放心。',
+ '谨慎与猜疑只隔一步','不轻易接受一个漂亮答案，能留住重新核实的机会。若从一开始就认定哪里有问题，连对方坦白承认记不清的地方，也会被当成刻意回避。',
+ '这一刻给人的感觉是防备多于认同。也许仍愿意改主意，但得先把最让人起疑的那一处讲通。','疑处细察'],
+ simmer:[
+ '心里有火，话还压着','愠怒 克制 紧张','像是已经有些恼火，还在压着反驳的冲动。',
+ '一句重话到了跟前','心里可能已把那句反驳说过好几遍。真正让人忍住的，或许是知道一旦说出口，眼前的争执就会从谈事情变成彼此伤面子。',
+ '沉默也会让人感到压力','熟悉的人可能听得出这阵安静里的警告，想先让一让。也有人会以为不作声就是默认，继续往下说，反倒碰着最不愿被触及的地方。',
+ '忍住以后，还能不能说开','能把冲动留在开口之前，给双方都留了一次转圜。可委屈若始终没有机会讲出来，下一件小事也可能带出积了很久的不满。',
+ '此刻像是在生气，又不愿让气话替自己做主。那份紧绷里既有想顶回去的冲动，也有对后果的顾忌。','忍而有锋'],
+ indignant:[
+ '不服气，也觉得委屈','愠怒 不满 不甘','有股压不住的不平，像是很想当场讨个说法。',
+ '这件事到底凭什么','让人冒火的可能不只是一件事办砸了。倘若当初大家都有份拿主意，到了要担责任时却只剩自己一个人，那股被亏待的感觉就很难咽下去。',
+ '话里带刺的时候','别人先接到的是冲劲，未必听得出里面的委屈。越是急着要一句公道话，越容易让对方先忙着为自己辩解，把原本该讲清的事撂在一边。',
+ '争回公道，还是争一口气','有勇气指出不合理的地方，能拦住一次草率的决定。但要是非等到对方当面认错才肯继续谈，事情本身能挽回的部分也可能被耽误。',
+ '这一刻看起来颇为气恼。最难接受的或许是认真付出过，最后连为自己解释一次的机会都得靠争。','抱屈鸣声'],
+ dispute:[
+ '有异议，没那么容易点头','不满 坚决 较真','看起来不太认同，心里像是有一条不能退的线。',
+ '这次为什么要破例','原本讲好的一件事，临到眼前却换了说法。此刻介意的也许是，倘若这一次轻易答应，以后每次都得由自己来让步。',
+ '坚持起来有些生硬','清楚的态度能让人明白这件事还有争议。可是听的人若只顾着猜还有多少商量余地，反倒可能忽略了那条最重要的理由。',
+ '该守住的是什么','守得住自己的原则，能少许下事后要后悔的承诺。可如果每次改变办法都觉得是自己退了，原本能兼顾两边的路也就窄了。',
+ '这份不满更像在维护一个已经说好的约定。让人感觉有主见，也有些固执，尤其不愿在没听见理由之前先让步。','持衡不让'],
+ rebuff:[
+ '耐心像是快用完了','不耐 冷淡 抵触','对眼前的说法有些厌烦，像想让谈话到此为止。',
+ '不想再从头解释一遍','有些不耐烦像是从重复中来的。也许同一个理由已经听过几次，最想弄明白的地方却仍然被绕开了，再听下去似乎也等不到新答案。',
+ '容易让人知难而退','想要试探态度的人，可能很快就打住。原本想补救的人也可能误以为连解释都不会被听进去，于是连一句道歉都没能说出口。',
+ '及时叫停的另一面','不让无谓的来回耗尽力气，是这份冷淡有用的地方。只是如果连新的提议也被听成老一套，改变局面的机会就容易一起被挡在外面。',
+ '此刻显得有距离，甚至有一点排斥。若说还有什么能让人重新投入，大概得是一个终于触到问题实处的回答。','止语留棱'],
+ guard:[
+ '心里一惊，先把话收住','警觉 防范 紧张','像是忽然意识到有风险，不愿马上表态。',
+ '说出去还能不能收回','也许刚刚听见了一个必须小心回应的问题。心里先过的那一关是，随口的一句客气话，会不会马上被人当成已经许下的承诺。',
+ '让人猜不透的停顿','这时候越想把自己的反应藏好，旁人越容易察觉事情有些出乎意料。对方若追得更紧，原先想说的几句话可能就更难说出口。',
+ '多等一刻的代价','反应敏锐，能及时收住差点脱口而出的话。但一直防着自己说错，也容易让愿意交底的人觉得不被信任，渐渐把重要的消息收了回去。',
+ '这一刻的戒心来得快。像是还没弄清对方为什么突然问到这里，已经先替自己守住了回答的余地。','闻声知变'],
+ reserve:[
+ '有话，暂时不想摊开','防范 克制 谨慎','心里像是有了回应，仍想把态度留一留。',
+ '谁先把底牌亮出来','也许在等别人先把条件讲完。太早说出最在意的地方，担心后面的商量都绕着这一点走，自己反而少了选择。',
+ '让人拿不准分寸','这份克制让急着要答复的人有些没底。有人会主动补充细节，也有人索性把沉默当作回绝，先替双方结束了谈话。',
+ '握住主动，也可能失去主动','愿意听到最后，常能等来第一轮谈话里没说透的条件。可是若一直不肯给出一点方向，别人也许早已选了一个更好沟通的办法。',
+ '眼下显得谨慎而有所保留。也许最不愿意的，是还没听清别人能做到哪一步，就先让人知道自己能接受什么。','静候下文'],
+ uneasy:[
+ '顾虑还在，表态有点难','紧张 迟疑 顾虑','像是被一个不好回答的问题绊住了。',
+ '怎样回答都要失去一点','心里可能同时放着两件不想辜负的事。答应了怕自己承担不起，拒绝了又担心关系从此变了样。真正难开口的是承认两头没法都顾到。',
+ '越小心越显得犹豫','对方也许还在等一句痛快话，得到的却是反复斟酌。越想找一个谁都能接受的回答，越容易让人误以为连心里最基本的倾向都没有。',
+ '拖到最后的选择','考虑后果能避免一时冲动许下太重的承诺。可有些机会只等一个初步答复，等顾虑全都想明白，能选的也许只剩下接受结果。',
+ '这一刻看起来有些为难。心里也许已经偏向一个答案，只是还没有准备好承受说出来以后对方的反应。','进退之间'],
+ withhold:[
+ '不痛快，暂时忍下了','委屈 隐忍 不甘','像是有话想替自己解释，偏偏又不想开口求理解。',
+ '解释也怕显得多余','可能最让人在意的，是原本以为对方自然会懂的事，到头来还得自己一件件讲明白。越盼着被主动理解，就越不愿意先提起自己的委屈。',
+ '安静里的误会','这份安静容易被当成已经接受了。别人以为可以往前走，自己却还留在刚才那一刻，等一句本以为早就会听到的解释。',
+ '忍下去以后','肯把最尖锐的反应收住，能免去一场口角。可若只等别人自己察觉，最需要被看见的那点委屈反而容易落空。',
+ '此刻显得有些压抑。放不下的也许是一点被忽视的感受，既想让人知道，又不愿为了这件事向人讨一句安慰。','欲言又止'],
+ dismay:[
+ '事情来得有些突然','惊讶 忧虑 失望','意外里带着失落，像是一时没能接受这个消息。',
+ '原来的打算突然落了空','心里也许还停在原先的安排里，新的结果却已经到了眼前。来不及细想最坏会怎样，先想到的是原来答应过的几件事，这下该怎么交代。',
+ '有些措手不及','旁人可能以为这份反应是在反对，实际上也有可能只是事情变得太快，一时还没顾上把问题整理成一句说得清楚的话。',
+ '先认清变化','反应快能及时察觉事情不对。可若把最先想到的坏结果当成了定局，就可能急着放弃原本还有转机的安排。',
+ '这一瞬给人的感觉是吃惊多过笃定。最需要的大概是一个能让自己重新估量局面的消息。','惊中有虑'],
+ flat:[
+ '兴致低了下去','低落 失望 沉默','像是有些扫兴，暂时不太想再接这个话题。',
+ '期待落空后的安静','也许已经知道事情没有照着盼望的方向走。最让人难受的地方，可能是自己还记得当初多么认真地期待过，别人却连发生了什么都没留意。',
+ '不愿多说的遗憾','看起来没有要争执的意思，旁人也就容易把话题带过去。若心里其实还盼着有人问一句，这样的体贴反而容易让人更失落。',
+ '放手的时机','知道什么时候停下来，能省去一场没有结果的拉扯。可太早把希望收回去，也可能少问了最有用的一句，还有没有别的办法。',
+ '眼下流露的是淡淡的失望。也许仍然在乎，只是已经不大愿意让别人看出自己还在等。','意有未平'],
+ weigh:[
+ '想听个明白，暂不附和','审慎 认真 疑虑','像在仔细衡量，有一点将信将疑。',
+ '还缺一个能说服自己的理由','一个说法听来很顺，跟自己知道的情形却有些出入。此刻想弄明白的，也许是那个大家都觉得理所当然、偏偏没有人解释过的前提。',
+ '有距离的专注','对方可能以为自己的话没得到回应，忙着换个说法。其实最吸引注意的，恰恰可能是上一句里还没来得及展开的部分。',
+ '想清楚再答复','多留一刻判断，能免得顺着气氛仓促点头。可若一直把疑问留在心里，最有条件解释的人也不知道该从哪里说起。',
+ '这一刻显得专注而审慎。愿意听下去，离真正被说服还有一段距离。','细听辨意'],
+ doubt:[
+ '心里还存着疑问','怀疑 专注 谨慎','像是对眼前的安排有所保留，正在等一个解释。',
+ '结论来得太早','也许让人介意的是，大家已经忙着讨论下一步，前面那个最根本的问题却还没人回答。眼下更愿意停下来确认一次，免得越走越远。',
+ '旁人感到的阻力','有人会把这份谨慎看作故意挑剔。若对方越过疑问催着往下走，原先只是想核实一下的心情，也可能慢慢变成抵触。',
+ '不轻易随大流','肯在众人已经点头的时候多想一步，有机会找出被忽略的风险。可若一直等所有疑问都消失，原本可以小步试一试的机会也会过去。',
+ '此刻的认真里有一份疑虑，像是在等足够有分量的理由，才愿意把自己的那一票交出去。','三思后行'],
+ uneven:[
+ '回应很轻，态度还留着','含蓄 保留 观察','像是听见了，愿不愿意接着谈还看不分明。',
+ '一点回应能算数吗','也许想让对方知道话已经听见，又不想过早给人一个确定的答复。一个很轻的回应刚好留住了谈话，也保留了回头再想一想的空间。',
+ '各自听见想听的','盼着得到支持的人容易把这一点反应当成默许，原本就担心被拒绝的人却可能只感到冷淡。两个人都在猜，就容易把同一刻记成两种意思。',
+ '留下选择的余地','不急着应承，给自己留出了核实细节的时间。可若别人已经把这份含蓄当成默认，等到真要说出不同意见时，反而得多费一番解释。',
+ '这一刻给人的印象是有所保留。能看出一点反应，却还很难把它说成赞许或者反感。','一意未决'],
+ neutral:[
+ '神情平静，态度未明','平静 沉着 观察','情绪流露得很少，暂时看不出明显的倾向。',
+ '安静里留着多少余地','这一刻像在让眼前的事先发生，暂时不急着给出判断。也可能只是一次普通的停顿，心里还没有形成特别想说的意见。',
+ '等不到明确的回应','急着知道结果的人，容易把这份平静理解成冷淡。熟悉彼此节奏的人，也许只当是一小段可以把话说完的空白。',
+ '不急着开口','留一点时间听全事情，能少一次匆忙的误会。可若对方问的是一件急事，一直没有回应也会让人不知道还要不要继续等。',
+ '最贴近这一刻的词是平静。至于心里已经拿定了主意，还是暂时没有特别的想法，眼下两种读法都说得通。','静水无声']
+}
+
+
+
+
+
+
+const mixTerms=(...lists)=>pickThree(lists.flatMap(s=>s.split(' ')))
+function readings(v){
+ const c=v.interplay,u=upperNotes[c.eye],l=lowerNotes[c.lip],s=stances[c.mode]
+ const adapted=s.slice(),angle=specificAngle(v,c)
+ if(angle){const [title,signal,key,stake,seal]=angle
+  Object.assign(adapted,{0:title,2:signal,3:key,4:stake,10:seal})}
+ const [title,words,signal,key,stake,social,contact,choice,cost,last,seal]=adapted
+ const [first,second,third]=words.split(' ')
+ const brow=c.eye==='press'||c.eye==='drawn'||c.eye==='keen'
+ const eyeLine=v.away?'双眼望向画面'+v.away+'边':!c.visible?(c.narrowed?'眼周微紧':'双眼自然睁开'):u[0]
+ const lipLine=c.lip==='open'&&c.jaw?'下颌张开，双唇分开':l[0]
+ const upperTerms=v.away?'警觉 观察 专注':u[1]
+ const contrast=c.asymmetric?'人物'+v.higher+'侧唇角比另一侧稍高':v.wider?'人物'+v.wider+'眼睁得稍大':v.squintSide?'人物'+v.squintSide+'侧眼周收得稍紧':v.browSide&&c.visible?'人物'+v.browSide+'侧眉头压得更低':''
+ const expression=c.lip==='open'&&c.mode==='firm'?'像是在强调一个不愿让步的地方，话里带着要求对方正面回应的分量。':c.lip==='open'?'像正要把一件事讲明白，态度究竟如何还得看话里的意思。':l[3]
+ const viewEye=i=>{
+  const side=i?'左':'右'
+  if(v.away)return '视线偏向画面'+v.away+'边'
+  if(v.wider)return '眼睛比另一侧睁得稍'+(v.wider===side?'大':'小')
+  if(v.squintSide)return '眼周比另一侧稍'+(v.squintSide===side?'紧':'松')
+  if(v.browSide&&c.visible)return '眉头比另一侧略'+(v.browSide===side?'低':'高')
+  return eyeLine.replace('双眼','眼睛')
+ }
+ const viewLip=i=>{
+   const side=i?'左':'右'
+   if(c.asymmetric)return '这一端唇角相对较'+(v.higher===side?'高':'低')+(c.open?'，唇间仍有空隙':'')
+   if(v.pressedSide&&c.lip==='tight')return '嘴唇比另一边压得稍'+(v.pressedSide===side?'紧':'松')
+   return l[0].replace('两边','这侧').replace('双唇','上下唇')
+ }
+ return {c,u,l,title,words,signal,key,stake,social,contact,choice,cost,last,seal,first,second,third,brow,eyeLine,lipLine,upperTerms,contrast,expression,viewEye,viewLip}
+}
+
+// Combine the direction of the response with the amount of tension around
+// the eyes and lips. Symmetric portraits cannot strengthen an inference.
+function nuance(v,r){
+ const {c,contrast}=r
+ if(c.mode==='firm'){
+  if(c.veryTight)return ['有点像耐心已经快到尽头。明明还肯留下来把事情说清楚，话里却像带了一道限期，希望这次谈完就有结果。','心里像有一股火气。但比起发泄出来，眼前似乎更急着打断那种反复兜圈、始终没有答复的局面。']
+  return c.jaw?['像是已经想好了要说什么，心里却还悬着一个问题。眼前的人究竟听进去了，还是只想快点结束这场谈话？一句随口的答应，反而可能让这份不放心更重。',c.asymmetric?'这份严厉又有一点克制。仿佛心里分得清，哪些地方还可以谈，哪一件却非得今天说定。最怕的是自己稍稍松口，就被当成整件事都能让步。':r.stake]:
+    ['像是在很认真地提出异议。与其匆忙接受眼前的答案，似乎更愿意停下来，把还说不通的那一处问到底。',r.stake]
+ }
+ if(c.mode==='question')return [c.wide&&v.raised?'像是听到一个意想不到的条件，原来准备好的回答一下用不上了。急于确认的，可能是自己有没有把那句最重要的话听错。':'像是一个新消息打断了原来的思路，还没顾上调整想法，就已经想打听事情的来龙去脉。',r.stake]
+ if(c.mode==='speak')return [c.narrowed?'反应里带着一点着急。像是已经听出了一个会引起误会的地方，想趁话题还没过去，把自己的意思说准确。':c.jaw?'显得很想把话接下去。也许谈到了自己熟悉的事，知道有个细节一旦被略过去，整段话就会让人听成另一层意思。':'像是话到嘴边，正在找一个好插话的机会。这一刻最鲜明的是参与谈话的意愿，心里的倾向却还看不透。',c.asymmetric?'表达里似乎还留着一点犹豫。很想补上一句，又怕抢了别人的话头，反倒叫人误以为自己急着争辩。':r.stake]
+ if(c.mode==='distrust')return [c.lip==='roll'?'疑心已经起来，偏偏还不想把怀疑说穿。也许在等对方自己把话讲完，看看前后两个版本到底能不能合上。':c.lip==='purse'?'有一点不以为然。心里也许已经有了想问的问题，眼下却还想等一等，听对方会不会主动提到那一处。':'像是正在核对一句很难立刻相信的话。心里的问题很具体，为什么这次听起来十分肯定，上一次却明明还有别的可能？',r.stake]
+ if(c.mode==='simmer')return [c.lip==='purse'?'像是有些被冒犯，想反驳又怕话说重了。若能等到对方自己把那句话收回去，或许就不想再挑明。':'有种忍着一口气的感觉。也许最初只是不同意，等发觉自己的理由压根没有被听进去，才添了几分恼火。',c.asymmetric?'一边想把事情说破，一边还给对方留了个台阶。眼下等的可能只是一句承认，哪怕承认刚才那句话确实说得重了些也好。':r.stake]
+ if(c.mode==='indignant'||c.mode==='dispute')return [v.eye<.23?'情绪像是被顶到了一个窄处。想把自己的理由说出来，也担心刚刚开口就又被打断，连带着原本可以平心静气谈的事也变得刺人。':c.narrowed?'有几分被轻看的不快。像是别人替自己决定了一件本来应该先商量的事，结论还没谈清，心里的抵触已经冒了出来。':'像是听见了一个自己很难接受的条件。表面上还没有急着争，心里却可能已经决定，这一处不能含糊地让过去。',v.roll?'也许已经想到该怎样反驳，却担心争得太急，反倒让旁人忽略了事情里真正不公平的部分。越在意这一点，就越想先把话想严密。':r.stake]
+ if(c.mode==='rebuff')return [v.eye<.16?'像是一时连解释的兴致都没了。此刻最希望的，也许只是让那个反复出现的话题先停一停。':'那点排斥已经比较明显。仿佛再听到一次相同的说辞，原本还能维持的客气也会耗尽。',r.stake]
+ if(c.mode==='dismay')return [v.gap>.1?'反应里有一瞬的错愕。像是已经准备好往前走，突然有人告诉自己前面的路不通了，连一句完整的追问都还没来得及组织好。':'像是听到了一个不愿听到的结果。意外来得比失望更快，一时顾不上掩饰，只想赶快问清还有没有改变的可能。',r.stake]
+ if(c.mode==='flat')return [v.lift<-.07?'像是原先还想再试一试，到这一刻忽然觉得没什么劲了。事情也许还没有正式定下来，心里却先往回退了一步。':'给人一种期待慢慢落空的感觉。还谈不上多强的反感，只是原先愿意主动往前走的那股劲似乎已经淡了。',r.stake]
+ if(c.mode==='uneven')return [v.lift>.035?'有一瞬像是想给个回应，又像是正在迟疑。让人容易多想的地方，正是这点反应太短，刚觉得可能听见了肯定，接下来又没有更明确的表示。':v.eye<.315?'态度像是留在了半路。也许有意听听别人怎么讲，暂时却不愿意给出一个会被反复引用的答案。':'给人的感觉是听到了，也在等接下来的话。若这个时候就追问一句是否同意，得到的也许仍是一个需要再想想的回答。',r.stake]
+ if(c.mode==='weigh')return [v.eye<.245?'像是已经发现了一个值得细问的地方，迟迟没有给出回应。也许在等自己弄清那是无心的遗漏，还是事情原本就有两种解释。':v.lift>.035?'似乎愿意把话听完，心里仍有几分保留。给别人一个回应很容易，跟着对方就此做决定却还嫌太快。':'注意力很集中，态度还没有跟上。像是在把刚才听见的说法同自己已经知道的事情一一对照。',r.stake]
+ if(c.mode==='uneasy'||c.mode==='reserve'||c.mode==='withhold'||c.mode==='guard')return [
+  c.wide?'那一下意外很鲜明，随后的反应却收得很紧。仿佛刚听到问题时就意识到，这一句若是答得太快，后面就很难再改口。':c.low?'外面看起来很硬，心里似乎还在估量这次谈话的后果。现在最不想做的，大概是在别人催促之下仓促作一个决定。':c.lip==='tight'?'像是在答案出口之前忽然踩住了刹车。心里已经有了一点倾向，又忍不住把答应之后可能出现的麻烦重新想了一遍。':c.narrowed?'有点不放心，却不想急着把顾虑交给对方。像是还想多听几句，等事情的轮廓清楚一点，再决定要不要讲出自己的意见。':'像是有一句很直接的回应，到了临开口时又改了主意。也许是在给自己一点时间，把最先冒出来的情绪同真正想说的事分开。',
+  c.asymmetric?'这点犹豫里还带着想把关系维持下去的心思。最不好办的地方也许是，不答应会让人失望，说得太客气又怕对方以为自己已经答应。':r.stake]
+ return [c.mode==='doubt'?'像是有个问题一直没过去。即便旁人已经打算结束讨论，心里也许还在想，那个最难回答的地方究竟该怎么算。':v.lift<-.01?'情绪很淡，有一点没提起兴致的感觉。像是在等一件更具体的事出现，才值得把心里的想法说出来。':'给人的感觉是安静，既没有急着接话，也没有明显要把人拒之门外的意思。让旁人拿不准的是，这一刻究竟在想什么。',r.stake]
+}
+
+function stanceReading(v){
+ const r=readings(v),{c,u,l,words,first,second,third,eyeLine,lipLine,viewEye,viewLip}=r
+ const [thought,inner]=nuance(v,r)
+ const link=c.asymmetric?(c.open?'张口的一瞬，两边的弧度有轻重，目光里的态度却没有随之改变。':'只看扬得稍高的一侧，容易高估回应的程度。'):r.contrast?'这一点差异让两边的反应有了轻重。':'两侧给人的感觉很接近。'
+ const stance=c.mode==='firm'?'给人的感觉是主意已定，眼下更希望对方给一句明确的答复。':r.signal
+ const publicLine=c.mode==='firm'?'这一面显得格外严厉，像是准备把条件逐条讲清楚，没给敷衍的回答留下多少余地。':u[6]
+ const [accent,under,current]=tensions[c.mode]
+ const privateLine=c.mode==='firm'?'这份严肃里还有一层观望，像在等自己说完这一句，看看对方究竟听进去了多少。':current
+ const half=i=>{
+   const side=i?'左':'右',front=i?l[2]:u[2]
+   const shape=viewEye(i)+'，'+viewLip(i)
+   const text=shape+'。'+(i?privateLine:publicLine)
+   const originalText=side+'侧'+shape+'。'+(i?
+    c.open?'像是想把自己的意思说完整，尤其在意对方有没有听懂最后那一句。':c.raisedLip?'像是在等一句能让自己心里好过些的解释。':'显得有些保留，听到的和愿意说出来的或许还有距离。':
+    c.open?'像想把话题拉回最需要回答的那一点。':c.low?'神色很郑重，给人不肯将就的感觉。':'态度没有完全显露，像是还在留心对方会怎样接话。')
+   const terms=i?mixTerms(second,third,l[1]):mixTerms(first,r.upperTerms,second)
+   return {kind:'mirror',index:i,name:side+'脸 · '+(i?'私下':'公开')+'的一面',title:front,text,originalText,words:terms}
+ }
+ const quarter=(i,upper)=>{
+  const side=i?'左':'右'
+  return {kind:upper?'upper':'lower',index:i,name:side+(upper?'上 · 眉眼':'下 · 口部'),
+    title:upper?(i?'留心变化':u[2]):(i?l[2]:c.open?'话锋向前':'收住态度'),
+    text:'人物'+side+'侧，'+(upper?viewEye(i):viewLip(i))+'。'+(upper?u[4+i]:l[6+i])}
+ }
+ const card={kind:'head',name:'全脸 · 第一印象',title:r.title,words,text:eyeLine+'，'+(c.open?'双唇分开，像正说到一半':lipLine)+'。'+stance}
+ const glance=c.mode==='firm'?'希望别人听懂，也希望事情真有下文。':c.mode==='speak'?'想开口补充，心里又在挑选合适的时机。':c.mode==='uneven'?'给人一个回应和给出一个承诺，显然还隔着一段距离。':c.mode==='distrust'?'一面还在听，一面像是已经在核对前后的说法。':c.mode==='simmer'?'气恼里还留着分寸，这一点克制却不容易被旁人察觉。':c.raisedLip?'最牵动心情的，像是自己有没有被公平对待。':c.open?'神情里带着一点急，像是已经有话要说。':c.low?'像有个不太愿意接受的地方，一时还难释怀。':c.lip==='down'?'有些提不起兴致，像是很难再热络地接上话。':'心思好像还留在刚才那句话上。'
+ const comparison=[
+  {title:c.mode==='firm'?'分量落在最后一句':c.open?'想把哪句话说清楚':c.raisedLip?'没能放下的事':'停顿里的态度',text:c.mode==='firm'?'单看嘴边，像是刚说到一个重音。那道一直没松下来的目光，让这句话听起来更像要求，也带着一点催促。':eyeLine+'，'+l[0]+'。'+(c.open?c.narrowed?'有一点抢着解释的急切，像是怕对方把意思听反。':'像在等一个能让自己继续讲下去的回应。':l[5])},
+  {title:c.open?'开口时的神色':'合在一起的心情',text:'眉眼显得'+r.upperTerms.split(' ')[0]+(r.upperTerms.split(' ')[0]===l[1].split(' ')[0]?'，嘴边也留着相近的反应。':'，口边又带着几分'+l[1].split(' ')[0]+'。')+(c.mode==='firm'?'有一种要把事情说定的气势。越怕别人没听懂，越容易显得咄咄逼人。':c.open?'像是有话要问，也在等说出口以后会得到什么回应。':c.raisedLip?'像是想争一口气，又怕一开口便把难受全露出来。':c.low?'意见显得很明确，只是要不要当场提出来，还在斟酌。':c.narrowed?'想听清对方的来意，又不愿太早把自己的意思说尽。':'态度藏得深，旁人也很难凭这一眼猜中接下来会怎么回答。')},
+  {title:'别人先感到什么',text:(c.mode==='firm'?'这股严厉会让人先掂量一下自己的回答。':'别人很快就能感到这份'+r.first+'。')+(c.open?'稍微停顿一下，旁人就容易以为接下来还有更要紧的话。':c.low?'留意到这阵紧张的人，也许会换个方式把事情的原委再讲一次。':'没等到鲜明回应的人，可能先在心里替这阵停顿找个解释。')}
+ ]
+ const finale={title:r.key,signal:r.signal,first:thought,second:inner,sideName:r.social,
+   sideText:r.contact,detailName:r.choice,detailText:r.cost,last:r.last}
+ return {mode:'zones',edition:19,revision:24,finale,cards:[card,half(1),half(0),quarter(1,true),quarter(1,false),quarter(0,true),quarter(0,false)],
+   comparison,summary:c.mode==='firm'?'这份严肃带着一点紧迫。好像已经把理由说过一遍，现在更在意对方准备怎么做。倘若还是听不到准话，语气可能就会再重几分。':glance+(c.open?'最在意的或许是现在不开口，以后就更难找到机会把这一点讲清楚。':c.raisedLip?'那点不甘心里，既有想替自己讨个说法的冲动，也有怕说了还被忽视的顾虑。':c.low?'越是希望眼前的人给个交代，越不容易接受一句轻描淡写的回答。':c.lip==='tight'||c.lip==='roll'?'顾虑让回答停住，也让别人开始猜测这阵沉默有多重。':'情绪流露得轻，留给对方猜测的地方反倒多了。'),
+   heading:c.mode==='firm'?'让步的余地有多大':accent,
+   after:c.mode==='firm'?'公开一面显出力度，私下一面像在担心一句承诺最终落空。眼前似乎能商量的是办法，难以退让的是结果。':(('公开一面显得'+first+'，私下一面则多了几分'+second+'。')+under),
+   pair:(r.contrast?r.contrast+'。':'')+link+'合起来看，更突出的仍是'+first+'和'+second+'。',
+   mentalTitle:c.mode==='firm'?'目光里的压力，话里的要求':first+'与'+second,
+   insights:[{title:'上半脸 · 眉眼',words:r.upperTerms,text:eyeLine+'。'+u[3]},{title:'下半脸 · 口鼻与下巴',words:l[1],text:lipLine+'。'+r.expression}],
+   challenge:c.mode==='firm'?'最想听到的，或许是一句说了就算数的话。':c.open?'话说出口的这一刻，最想等到怎样的回应？':c.low?'这一刻最难放下的，会是事情的结果，还是事情发生的方式？':'还有一句没有说出来的话，会是什么？',
+   detailPrompt:'这一瞬的心理印象',reminder:'温馨提示　这是这一瞬的神情给人的趣味印象，无法确认本人当时的想法，也不代表一贯的性格。'}
+}
+
+function stanceDetails(details,v){
+ const r=readings(v),{c,u,l}=r
+ const set=(n,title,text)=>Object.assign(details[n],{title,text,relevant:true})
+ set(0,(c.visible&&(!v.browHidden||c.eye==='keen'))?u[2]:'眉间的停顿',(!c.visible||v.browHidden&&c.eye!=='keen')?'眉形的细节不够清楚。这一处的轻微起伏还不足以读出明确的情绪。':
+   c.eye==='press'||c.eye==='drawn'?'两边眉头往下压，眉心显得紧。像有一件事不太能接受，哪怕还没把意见全说出来，旁人也感得到这点阻力。':
+   c.eye==='keen'?'眉头略往下压，靠近鼻梁处收得更紧。严肃中透出一点急切，像是担心自己的话又被当成无关紧要的提醒。':
+   v.raised?'眉头向上提起。像是有个答案出乎意料，急着知道中间究竟发生了什么。':
+   '眉头没有明显压紧。此处的反应比较淡，单看这一带，喜恶都不很分明。')
+ set(1,c.narrowed?'不肯放过的一点':c.wide?'一瞬的警觉':'仍在留意',
+   (v.away?'双眼朝画面'+v.away+'边看':c.narrowed?'眼周有收紧的痕迹':c.wide?'眼睛睁得较开':'双眼自然睁开')+'。'+
+   (c.mode==='firm'?'目光里的压力像是一句无声的追问，仿佛说完之后还要看对方敢不敢正面答复。':u[7]))
+ set(2,l[2],r.lipLine+'。'+(c.mode==='firm'?'像是在把一句话里的某几个字说得特别重。此处显得有力度，几乎读不到放松的笑意。':c.open?'像有件事迫不及待要讲出来，留给对方插话的空当很短。':c.lip==='protest'?'像是一句反驳已经到了嘴边，最难放下的可能是没有得到该有的尊重。':c.lip==='down'?'有点扫兴，眼下似乎已经不愿再费力掩饰自己的失望。':c.lip==='tight'?'这个停顿有一点紧张，像怕自己冲口而出的一句话再也收不回来。':c.lip==='roll'?'像把一句直接的回答收回去了。也许已经有了打算，只是不想当场给人一个肯定的答复。':c.lip==='purse'?'像在忍住一句评论，心里的判断还没挑明。':c.lip==='uneven'?'有一侧似乎想接话，另一侧反应很淡，看不出明确的赞同。':c.lip==='arc'?'仿佛礼貌地应了一声，自己的想法还是收着的。':'这一瞬的停顿不长，既看不出急着赞同，也看不出急着拒绝。'))
+ set(3,v.nasal?'抵触露出一点':'话里的轻重',
+   (v.nasal?'鼻翼和上唇一同上提。更有几分排斥的意味，像是不愿勉强自己接受。':c.open?'上唇与下唇分开，鼻翼没有明显随之提起。'+(c.mode==='firm'?'这一带比眉间平静些，严厉中仍有节制，还没有到失去控制的样子。':'像是正趁谈话的空当接上一句，暂时读不出明显的反感。'):'鼻翼与上唇没有明显同时收紧。'+(c.low?'眉间的不快在这里显得轻些，更像压着意见，没让抵触完全露出来。':'反应很轻，还不容易分辨心里有多少赞同或不满。')))
+ set(4,c.jaw?'话音里的力度':c.raisedLip?'一点不甘':'话到这里停住',
+   (c.jaw?'下颌张开，唇间有明显空隙':c.raisedLip?'下唇中部向上顶起':v.roll?'下唇收向里侧':'下颌张开的幅度不大')+'。'+
+   (c.mode==='firm'?'这份急于说清的劲头，像是要在谈话结束之前，给一件重要的事定个准。':c.raisedLip?'像是有点不服气，想让人听到自己还没来得及讲的那一面。':c.open?'像是下一句话已经到了跟前，正想趁话头还在把它接下去。':'反应停得很轻，像是愿意留一点空白，看看对方接下来还有什么要说。'))
+ return details
+}
+
+function stanceFolk(v){
+ const r=readings(v),{c,u,l}=r
+ const piece=(name,text)=>({name,text})
+ const firm=c.mode==='firm'
+ const eyes=c.eye==='press'||c.eye==='keen'||c.eye==='drawn'
+ const name=c.open?'开口见意':c.raisedLip?'唇中藏劲':v.down?'唇角向下':c.lip==='tight'||c.lip==='roll'?'收口藏言':'静中观望'
+ const parts=[
+  piece(eyes?'眉间有棱':c.wide?'目有惊意':c.narrowed?'凝神细察':'目光平定',r.eyeLine+'。'+(firm?'眉心这一收，像是堂前议事，旁人还在说笑，主事的人已经把心思落在了要办的那件正事上。':eyes?'像是遇到一笔难算的账，宁可摊在桌上慢慢对，也不肯稀里糊涂地翻过这一页。':c.wide?'有点风吹草动，往往先有反应。用在问事上，能捉住旁人一带而过的那半句话。':c.narrowed?'像个肯停步细看的人。众人都道妥当，心里还想多问一句，究竟妥当在哪里。':'像站在一旁看人落子，先听满桌议论，再想自己那一步棋该往哪里放。')),
+  piece(name,r.lipLine+'。'+(firm?'开口有锋，像一句话落在桌面上，众人便知道哪件事不能再拖。最见分量的，是说完以后还有人记得去做。':c.open?'像赶在众人散去之前补上一句话。若问得巧，一件原本含糊的事就能有个明白的交代。':c.raisedLip?'像是吃了一点暗亏，嘴上不说服软，心里还想找个机会把来龙去脉分说明白。':v.down?'像是兴致散去，席上的话已经听够，心里还留着一桩没能如愿的事。':'有几分惜言的意味。人前不忙着许诺，给往后的进退多留一点余地。'))]
+ const chapters=[
+  piece('待人 · '+(firm?'敬中带畏':eyes?'有话直问':c.open?'急于问明':'留三分话'),firm?'有人遇事愿意来讨一句准话，也有人有了难处却不太敢开口。让人敬重的那点威严，恰好也是叫人踌躇的地方。':eyes?'若有人答非所问，三言两语就想把话头带回正题。不肯将就的劲头能问出实情，也让怕被追问的人想退一步。':c.open?'想到关节处就想问个分明。遇见爽快人，几句话便能把事情说透，遇见慢性子，却容易显得催得太紧。':'旁人说得热闹，自己却留着分寸。让人猜不透的一点是，那阵安静究竟代表默许，还是仍在观望。'),
+  piece('处事 · '+(c.raisedLip?'不肯吃哑巴亏':firm?'临事能断':c.open?'趁热问清':'三思而动'),c.raisedLip?'遇到说不公的事，心里不容易就此算了。若能讲清所争的是哪一条道理，那点不服气也能替自己找回公道。':firm?'众人推来推去时，倒像是肯站出来把事情定下的人。最适合落锤的关头，也最容易在别人还想商量时先把话说死。':c.open?'趁事情还没有定下来，敢把一个容易漏掉的问题提到明面上。善用这份快，能少走一段回头路。':'先看看局势往哪边走，再拿出自己的主意。留有余地是长处，若只等别人出牌，也可能失了先机。'),
+  piece(firm?'心思 · 重信守诺':c.raisedLip?'心思 · 求个公道':c.low?'心思 · 自有尺度':c.open?'心思 · 求个明白':'心思 · 留有余地',firm?'最放不下的像是一个“信”字。办不成倒还可以另想办法，答应得痛快却迟迟没有下文，才最容易叫人动气。':c.low?'像是有一把自己的尺子。别人怎么议论尚在其次，心里觉得不公道的地方，多少还要讨个明白。':c.open?'在意的是消息来得真不真、全不全。越是众说纷纭，越想亲耳听到当事人把话说一遍。':'一件事情没有想妥，便不愿急着给个准信。旁人以为已经过去，心里也许还留着那件事的前因后果。'),
+  piece('容易吃亏的地方',firm?'话重了，人便只记住那阵威风，忘了原本的道理。最怕听到一片应声，等真要办事时才发现，没人敢把难处讲出来。':c.open?'一句急问容易被听成责问。倘若对方本就有些为难，话赶得越快，实情反倒越难听全。':eyes?'一直盯着说不通的那一点，容易听漏别人已经肯让的那一步。等回过头来，原先能谈的余地也许已经少了。':'把心事收得太好，旁人就容易自作主张。原想给双方留点余地，到头来反而得花更多力气说明本意。')]
+ const focus=folkAccent(v,c)
+ if(focus)chapters[0]=focus
+ return {name,motif:'民俗趣读',heading:r.seal,parts,chapters,
+   shapes:r.eyeLine+'，'+r.lipLine+'。'+(firm?'这一相取的是威严。眉间收得住，开口却有力，像是众人议论未决时，能站出来说一句准话的人。':(c.raisedLip?'像是有一股劲顶着，不甘心平白受了委屈，事情一旦有了转机，就愿意替自己再争一回。':c.low?'像是遇事愿意把理由问在前头的人，心里自有一杆秤，旁人轻易推不动。':c.open?'像是有一处关节急着问明，心思快，话也跟得快。':'动静不大，心意却留了几分。这样的神气，放在众人议事时，往往让人等着听最后那句话。')),
+   ending:firm?'眉间见威，开口有断。最能镇住场面，也最怕镇得过了头，把真正的不同意见一并压了下去。':'这一相的题眼在“'+r.seal+'”。'+(c.low?'守得住道理，也要听得进不同的声音。':c.open?'贵在及时开口，也贵在给别人把话说完的机会。':'给自己留住分寸，也别让最该听懂的人一直猜下去。'),
+   note:'民俗趣读，仅供娱乐。此刻的样子不能决定性格或命运。'}
+}
+
+
+// Secondary cues change which conflict is central and what its cost might be.
+// No randomness or identity-based lookup. Similar responses can legitimately tie.
+function specificAngle(v,c){
+ const arc=v.lift>.035,wide=v.eye>.32,soft=v.eye<.23
+ switch(c.mode){
+ case 'speak':
+  if(c.low)return ['急着补一句','有些着急，像是怕自己的意思被带偏。','急着澄清的那一处','等别人下了结论再补充，可能就迟了。那点急切里像是藏着一点懊恼，刚才明明有机会解释，偏偏最要紧的地方没讲出来。','急中辨意']
+  if(c.narrowed)return ['等一个插话的空当','想开口，也在留意对方会不会继续讲。','什么时候接话才合适','仿佛正在听一句自己很有感触的话。心里已经想好了能补充的例子，又顾虑说得太早，可能让人觉得自己的话不值得听完。','听声接话']
+  if(arc)return ['解释里留了一点余地','有回应的意愿，赞成多少还看不清。','想说明白，又怕说得太满','像是想让人知道自己有在听，也有话要补充。最拿不准的，可能是对方会把这句话当成一条建议，还是一个马上就能兑现的保证。','开言留白']
+  if(!c.jaw)return ['像是还有半句话','想说点什么，又在等一等。','说得早还是说得巧','也许只是想提醒对方漏掉了一件小事。说早了，怕人家觉得在挑错，等到最后才提，又怕整场谈话得回到起点。','言将出口']
+  if(!wide)return ['这句话想说得更准一点','有些斟酌，像在临时换个说法。','一句话有两种听法','有句话自己原本以为说得很清楚，看到对方的反应才发觉可能有歧义。这个停顿像在重新找词，想把容易听偏的地方再说一遍。','言中求准']
+  break
+ case 'firm':
+  if(!c.jaw)return ['追问时的严肃','话不多，却像在等一句正面答复。','这个疑问不能就此带过','或许最让人介意的是，自己问了一件很具体的事，却只得到几句笼统的保证。越听越觉得必须把哪一天、谁来办问个清楚。','言简意重']
+  break
+ case 'question':
+  if(v.raised)return ['心里冒出一个疑问','像是意外听见了一个值得细问的条件。','刚才那句话算不算数','那一点意外里也许还带着期待。想问明白的是，这只是谈话中随口举的例子，还是接下来真的有可能发生的事。','闻言生疑']
+  break
+ case 'distrust':
+  if(c.lip==='purse')return ['话还没说完，疑心先露了出来','似乎不大信，甚至有一点不以为然。','还有必要继续问吗','最难打消的也许是一个老疑问。对方每次都肯给个解释，最要紧的那一点却总是含糊，难免开始怀疑再问下去是否有用。','问而存疑']
+  if(v.roll)return ['先听听能说到哪一步','心里起了疑，暂时不愿点破。','把疑问留到最后','真正在意的也许是，自己不追问的时候，对方还会不会主动说明那件事。多等这一会儿，就像在给信任留最后一点余地。','藏疑静听']
+  break
+ case 'reserve':
+  if(c.low)return ['立场很紧，答复很慢','像有抵触，却不想当场把分歧挑明。','不想在催促中做决定','这时候最不愿意的可能是被旁人替自己规定节奏。哪怕本来还有商量的余地，听到一句催促，也会先想把决定权握回手里。','守意不移']
+  if(v.press)return ['把回应压在最后一刻','有点怕说错，宁愿迟些再答。','一旦答应就得做到','眼前仿佛有个很好听的提议，心里却已经想到日后要付的代价。比起说一句让人高兴的话，更担心最后做不到，让人白等一场。','惜诺如金']
+  if(c.eye==='keen'&&!arc)return ['想反驳，又先忍住了','有意见，像在等对方把理由讲全。','不愿先说破的那点顾虑','也许刚才已经有一句话让自己不太舒服。继续听下去是想知道，后面还有没有一句解释，能让自己把刚才那点介意放下。','静中带锋']
+  if(arc)return ['有些勉强，暂且不说','像是勉强维持着场面的平静。','寒暄过去了，难题还在','有些场合谈得越客气，心里越不敢把自己的难处说出来。眼下的为难，也许就在于不想让一个本来挺融洽的场面忽然冷下来。','收言留面']
+  break
+ case 'weigh':
+  if(!v.up)return ['还在衡量，没急着接话','像是有一点疑虑，还在等更具体的解释。','那个被略过去的细节','旁人也许觉得已经讲完了，听的人却还留在前面某一句话上。少了那一点交代，就很难放心跟着走下去。','凝神待解']
+  if(!v.fine)return ['安静地观望','注意力还在，态度暂时看不清。','给自己一点判断的时间','像是在把刚才的话放回整件事里想一想。此刻回应得轻，未必已经有了异议，也可能是还没有听到足够让自己表态的部分。','观而未语']
+  if(v.wider||v.squintSide)return ['反应不大，留意得很细','像是听懂了，还想再确认一处。','当时听到的究竟是哪一句','心里也许把两次听到的说法摆在了一起。大意是相同的，偏偏有个字眼换了，才让人不由得多想一步。','细处观心']
+  break
+ case 'simmer':
+  if(v.pucker&&!v.roll)return ['像是被一句话刺到了','有几分恼意，话已经到了嘴边。','争的是一句话的分寸','在意的也许并非事情本身，而是对方刚才提起它的口气。若换个说法，原本也不是没有商量的余地。','心有微愠']
+  if(c.asymmetric)return ['想把不满藏过去','有些不快像是从克制里漏了出来。','忍住的话也希望有人懂','眼下未必想当场争个明白。只是若对方把沉默看成什么都没发生过，那点恼意反而可能比刚才更难平息。','收锋未尽']
+  if(!soft)return ['不想把不满说得太重','有点动气，仍然在挑合适的措辞。','怕一句气话伤了关系','像是很想讲清自己的底线，也知道对方正在等一个说法。顾虑的是一句说得太重的话，过后就算和解也很难收回。','含锋惜言']
+  break
+ case 'dispute':
+  if(soft)return ['有委屈，也有反对','像是心里过不去，又不想先服软。','还想替自己争取一次','也许结果已经很难改了。心里还想争取的，可能是让人听清自己为什么不同意，至少别把这份坚持说成无理取闹。','屈中有志']
+  if(v.lift<-.08)return ['这一步，很难再退','抵触来得很直接，像是已经让过一次。','怕让步被当成理所当然','让人堵得慌的也许是，先前的一次体谅没有被当作好意，下一次遇到同样的事，反而被拿来要求自己继续让步。','守界不移']
+  break
+ case 'indignant':
+  if(v.wider||v.browSide||v.squintSide)return ['那口气没能藏住','像是有些动怒，尤其介意被人误解。','要把自己的理由说完整','也许比结果更让人不甘的，是明明出过力，到头来却被一句话抹过去。最想听见的，可能是有人愿意承认当时并没有那么容易。','意气难平']
+  if(v.lift<-.10)return ['觉得不公，难以咽下','不满已经很明显，还带着一点倔强。','宁可争执也不愿认下','似乎有一件事自己无论如何都想不通。若承认了，就像连同那些不属于自己的过错也一起认下，因而更难轻轻揭过。','直气难屈']
+  break
+ case 'rebuff':
+  if(c.veryTight)return ['眼前这句话，已经听够了','厌烦里带着抵触，像是不想再被劝。','劝得越急，心里越远','对方还在说这件事有多少好处，自己最担心的那一处却始终没人回答。这时再听到劝说，可能只觉得连拒绝的余地也在变小。','敛意止言']
+  break
+ case 'uneasy':
+  if(v.press)return ['答应得起吗','有点犹豫，像是怕给出做不到的承诺。','一句准话背后的分量','听的人可能只要一句行不行，自己想到的却是从答应到做完，中间还有多少处不由自己做主。','诺重难言']
+  if(v.wider||v.squintSide)return ['像在斟酌怎样拒绝','顾虑藏不住，似乎还在替对方考虑。','怕拒绝被听成疏远','自己或许只想推掉眼前这一件事，却怕对方会把它和过去几次的推辞连起来，误以为以后都不愿再往来。','顾念两难']
+  break
+ case 'uneven':
+  if(!v.shapeReady)return ['话还留在心里','反应很轻，像是没有急着表明立场。','不愿让别人替自己作答','也许在等别人把条件说得更清楚些。此刻最怕一个无意间的回应被人当成了许诺，等自己真想表态，事情已经定了。','应而未许']
+  break
+ case 'neutral':
+  if(v.up)return ['嘴边有一点弧度','像是听见了，心里的倾向还没有流露。','很轻的一次回应','可能只是在给对方一个可以继续说下去的信号。至于自己持什么意见，眼前这一点反应还没把答案说出来。','静听其意']
+  if(v.lift<-.02)return ['安静里有点距离','反应淡淡的，像是暂时提不起兴致。','没有立刻跟上谈话的兴致','也许话题还没说到自己真正关心的地方。谈话里的那一点安静，像在等一个能让自己接得上话的转折。','静中有距']
+  break
+ case 'dismay':
+  if(v.gap>.10)return ['像是一下愣住了','惊讶里夹着一点慌乱，似乎还没缓过来。','事情怎么突然变了','听到的消息也许推翻了刚刚做好的决定。眼下顾不上追究谁的责任，更想知道还有没有时间把原先的安排换回来。','惊而思变']
+  break
+ }
+ return null
+}
+
+
+// Interior tension and the folk coda have separate sources of variation.
+// Neither changes the measured side labels, nor feeds anything back into detection.
+const tensions={
+ firm:['话里有一条界线','有些办法可以再商量，结果却像是非得今天说定。','一句随口的保证很难让人安心，似乎要听到具体的安排才肯放下这件事。'],
+ speak:['怕漏掉一句要紧的话','说得快，像是为了把最容易被误会的地方及时讲清。','仿佛还在寻找更合适的说法，想让对方完整听懂自己的意思。'],
+ question:['出乎意料的一句','好奇来得很快，答应得却未必同样痛快。','像是想把刚才的意外弄清，免得会错意以后空欢喜一场。'],
+ distrust:['信任还差一小步','问得越仔细，越让人觉得有件事一直没能过关。','像是在等一个经得起推敲的细节，好决定这次还能不能放心。'],
+ simmer:['忍住了，气还没消','忍住反驳可以免去当面的冲突，却未必能让这股气消下去。','像在给自己留一点冷静的时间，免得把原本只想提醒的话说成了指责。'],
+ indignant:['在意的是公平','看起来很想争个明白，藏在里面的也许还有被轻视的委屈。','希望有人先承认这里确实有不妥，而非再劝自己大度一点。'],
+ dispute:['退让也有个限度','反对的意思很重，像在提醒对方有个约定还没兑现。','似乎在意这次退了以后，下次还有没有机会把原本的规矩讲清楚。'],
+ rebuff:['不愿意再绕圈','态度显得冷，背后像是耐心已经用在了前面几次交涉中。','仿佛想先停下谈话，至少等到有人肯换个说法再谈。'],
+ guard:['先把自己护住','反应很快，答复却很慢，像是突然想起还有一层风险。','担心话说得太早，来不及弄清对方究竟想从自己这里得到什么。'],
+ reserve:['有主意，先不说','让人感到谨慎，也隐隐透出不愿被人催着做决定的心思。','像是在等局面明朗些，才愿意把自己的条件摊开。'],
+ uneasy:['两边都有牵挂','有些话越想顾及周全，就越难在当下说出来。','似乎担心一个不合适的回答，会让彼此以后的相处多些尴尬。'],
+ withhold:['委屈留在了心里','表面上像是准备把这件事放下，心里的不平却未必过去。','像是舍不得把关系闹僵，又实在不甘心装作从没受过委屈。'],
+ dismay:['没准备好的变化','最先传出来的是意外，接下来才慢慢能读到失望。','那点慌乱里像是在想，之前准备好的说辞还能不能派上用场。'],
+ flat:['期待落空的一刻','兴致显得淡，原本有多期待却未必愿意让人知道。','仿佛还在想事情有没有转机，只是暂时不愿再问。'],
+ weigh:['保留自己的判断','有在听，也像在把听到的每一句放回原来的情境里想一想。','似乎还需要一两处具体的细节，才能决定该不该跟着点头。'],
+ doubt:['疑点还没过去','旁人已经准备往下谈，自己像是还停在刚才那一点上。','给人的感觉是想把某个不够清楚的前提再确认一遍。'],
+ uneven:['听见和同意之间','回应得轻，既让人知道话被听到了，又给自己留下考虑的时间。','像是还想听一听下文，等谈到具体的打算时再作回应。'],
+ neutral:['停在观察的一刻','语气还很难猜，谈话似乎可以沿着好几个方向走下去。','更像一段普通的停顿，心里有没有明确的倾向还很难说。']
+}
+function folkAccent(v,c){
+ if(c.mode==='firm')return null
+ if(c.asymmetric)return pieceForSign('待人 · 回话有余地','两边唇角一高一低，一边像在应声，另一边却显得安静。'+(c.open?'想把原委尽快讲清，偏又在意旁人听完会不会为难。':'言语之间留有余地，遇到急着要准信的人，倒要防着一句客气被当成了许诺。'))
+ if(c.mode==='simmer'&&v.pucker)return pieceForSign('待人 · 话到嘴边','唇心紧收，眉间又带着一股劲。话到嘴边留半句，能免去眼前的口角，最怕忍得太久，下一句出口反倒更重。')
+ if(!v.press&&v.roll&&c.raisedLip)return pieceForSign('待人 · 硬话软说','下唇往里收，中央又有点顶起。像是心中有一件事非说明白不可，偏又不愿人前闹得太僵，越是要紧的话越要等个合适的时机。')
+ if(c.raisedLip&&v.lift<-.095)return pieceForSign('待人 · 有屈当面说','两端低，唇心高，神色里的不平很难掩住。若遇到愿意听缘由的人，倒能把一场争执说成一次坦白。')
+ if(c.mode==='rebuff'&&c.veryTight)return pieceForSign('待人 · 一眼止言','眉间压得低，嘴边也沉。遇到反复来劝的人，话还没出口，那一点不耐就让对方先收住了声。')
+ if(c.mode==='dispute'&&!c.narrowed)return pieceForSign('待人 · 宁直不曲','眉头收，双眼仍然睁开，像是愿意把不赞同的道理摆到明面上。直来直去省去不少试探，也最容易让人觉得不留情面。')
+ if(c.lip==='arc')return pieceForSign('待人 · 一应三分','唇边有弧度，笑意却不分明。像是先给人一个回应，事情能答应到什么程度，得把条件听清了再定。')
+ if(c.mode==='uneasy'&&v.press)return pieceForSign('待人 · 重诺惜言','两唇压得紧，眉眼又有迟疑。心里若没有十足把握，就宁可晚一点答复，也不愿给人一个兑现不了的盼头。')
+ if(c.mode==='speak'&&!c.jaw)return pieceForSign('待人 · 话留半句','唇间开了一道缝，下颌的动作却轻。好像正等旁人把话说完，自己再把想补充的那一点接上去。')
+ if(c.mode==='speak'&&v.lift>.035)return pieceForSign('待人 · 开口留情','嘴角稍高，双唇分开，像在拿捏一句话的轻重。事实要说清，又希望说完以后，彼此下回还能坐在一起谈。')
+ if(c.mode==='speak'&&v.eye>.32)return pieceForSign('待人 · 当面讲清','双眼睁开，话也到了嘴边。若有没弄清的地方，宁可当面多问两句，也不肯让一个小误会隔夜。')
+ if(c.mode==='dismay'&&v.gap>.1)return pieceForSign('待人 · 喜怒易见','眼睛睁得大，唇间也张开了。消息来得突然，神色往往比客套话早一步叫人看个明白。')
+ if(c.mode==='neutral'&&v.lift<-.02)return pieceForSign('待人 · 静中留距','唇线略平，目光还在。像是愿意给人说话的工夫，却不忙着跟人套近乎，初见时就多了一点距离。')
+ if(c.mode==='reserve'&&v.up)return pieceForSign('待人 · 有礼有守','唇角略扬，下唇却往回收。人情可以顾到，打算却不轻易改，最像应酬之间听完一番话，答复仍要留到明天。')
+ return null
+}
+function pieceForSign(name,text){return {name,text}}
+
 
 // Each close-up is an integer rectangle in the already levelled head image.
 // No reflection, resynthesis, sharpening or extra inference on the crops.
@@ -1596,7 +2044,7 @@ function chooseMoment(o,v){
  if(o.intent||o.e==='narrow')return 'weigh'
  if(v.raised)return 'doubt'
  if(o.e==='wide')return 'alert'
- if(v.higher)return 'fond'
+ if(v.higher&&v.up)return 'fond'
  if(o.m==='part')return 'enter'
  if(o.m==='rest')return 'listen'
  return 'quiet'
@@ -1690,10 +2138,12 @@ function finalReading(o,v,s){
  last:'给人的印象是热情又有分寸，知道照顾别人的兴致。只是习惯把顾虑留到最后才提，旁人就容易以为事情很轻松，没察觉其中的为难。'})
  if(o.m==='speaking'&&r.key==='doubt')r.first='这一刻像是听到了一件新鲜事，心里急着把疑问说出来。好奇让人想赶快知道原委，顾虑又让人怕自己听错了意思。最想确认的大概是，事情真的和刚才听到的一样吗？'
  if(o.m==='lift'&&r.key==='fond')Object.assign(r,{title:'给一点鼓励，也留一点分寸',signal:'态度是友好的，心里还没完全放开。',first:'像是愿意鼓励别人把话讲下去，又觉得现在给出明确答复还早。那点温和里有体谅，也有不让自己被一句客套话绑住的谨慎。',last:'此刻显得和善，知道给人留面子，也珍惜自己的选择。别人或许会把一分友好听成十分赞成，这份克制便有了被误解的可能。'})
- if(s.strong&&s.key==='lip'&&r.key==='fond'&&!o.smile)Object.assign(r,{title:'看起来沉静，心里却有一点赞许',signal:'有些欣赏，暂时还不想说得太满。',first:'那份兴趣比流露出来的更浓。仿佛早就听到了一个自己颇为欣赏的点，心里已经有了回应，却想再等等，看接下来的话能不能让自己更有把握。',second:'可能担心的是，自己一旦先表现出热情，就不好意思再提出不同意见。把赞许留一点在心里，就能让对方知道自己在听，也保住了继续判断的余地。',last:'此刻像是心里有好感，表态却很谨慎。可贵的是不轻易敷衍人，遗憾的是赞许给得太轻，对方也许根本没能接到。'})
+ if(s.strong&&s.key==='lip'&&r.key==='fond'&&o.smile)Object.assign(r,{title:'看起来沉静，心里却有一点赞许',signal:'有些欣赏，暂时还不想说得太满。',first:'那份兴趣比流露出来的更浓。仿佛早就听到了一个自己颇为欣赏的点，心里已经有了回应，却想再等等，看接下来的话能不能让自己更有把握。',second:'可能担心的是，自己一旦先表现出热情，就不好意思再提出不同意见。把赞许留一点在心里，就能让对方知道自己在听，也保住了继续判断的余地。',last:'此刻像是心里有好感，表态却很谨慎。可贵的是不轻易敷衍人，遗憾的是赞许给得太轻，对方也许根本没能接到。'})
  if(v.away&&o.smile)Object.assign(r,{title:'心思被吸引，兴致也跟着来了',signal:'注意到了有趣的事，像是正等着加入。',first:'这份好奇里有一点愉快的期待。像在人群中听到了一段熟悉的谈话，忽然很想知道后面会怎样，自己也有话想补上一句。',second:'可能正在等一个合适的空当。太快接话怕打断别人，等得太久又怕这点趣味转眼就过去了。最想知道的，是对方有没有和自己想到一块儿。',last:'这一刻显得机敏、热络，也很会留意身边人的感受。让人迟疑片刻的，可能只是想挑个彼此都自在的时机。'})
  const prior=r.publicText
  refineMoment(r,o,v,s)
+ const accent=smileAccent(v,o)
+ if(accent)Object.assign(r,accent)
  const sideText=(prior===r.publicText&&socialNuance(o,v,s))||r.publicText
  const choice=choiceNuance(o,v)||r.choice
  const sideName=({hurt:'自尊与委屈',hold:'迟疑背后的顾虑',guard:'兴趣背后的戒心',strain:'强硬背后的顾虑',listen:'彼此都在等一句话',control:'为什么容易显得冷淡',knowing:'彼此的默契',low:'失落时也想被理解',delight:'快乐的感染力',gentle:'让人安心的地方'})[r.key]||'相处时给人的感觉'
@@ -1778,6 +2228,23 @@ function refineMoment(r,o,v,s){
  else if(o.e==='plain'&&o.b==='soft'&&!s.strong)r.publicText='即使不立刻表态，也给人一种可以放心讲下去的感觉。别人也许愿意把心里那些还没想清的部分先说出来，不太担心一句话说不好就被否定。'
 }
 
+function smileAccent(v,o){
+ if(!v.grin||o.m!=='smile'||v.away||v.raised||o.e==='closed')return
+ if(o.intent){
+  if(v.eye<.20&&v.lift<.09)return {signal:'高兴里还有几分拘束，像怕自己表现得太过。',title:'笑意露了出来，话还留着',second:'一件开心的事好像已经有了眉目，难的是旁人还不能一起高兴。既想把喜悦说出来，也在顾虑此刻说出来会不会让谁有些尴尬。'}
+  if(v.jaw)return {signal:'高兴得想立刻接话，又怕一时说得太满。',title:'先把喜悦说出来，承诺再等等',second:'气氛一热，事情好像都好办了。心里却还留着一个提醒，今晚大家兴致很高时说定的事，等到明天还算不算数？'}
+  if(v.gap<.105)return {signal:'愿意接住这份热情，仍想听清后面的条件。',title:'享受这份好意，心里仍有一杆秤',second:'喜欢眼前的气氛，也许更想让谈话沿着愉快的方向走下去。难处在于，真要谈到代价时，自己未必能像现在这样痛快地给出答复。'}
+  if(v.eye>=.25)return {signal:'笑得很开，心里像还挂着一件正事。',title:'话题轻松了，顾虑还没散',second:'此刻像是终于能松一口气，又知道最难办的部分还没有过去。和大家一起高兴一会儿，也许正是想歇一歇，再回去面对接下来的事。'}
+  return
+ }
+ if(v.jaw&&v.lift>.14)return {signal:'笑意很明朗，像是正盼着旁人也加入。',title:'好消息想找人一起分享',first:'有一种喜悦得说给别人听才算尽兴。此刻像是已经等不及要把最有趣的经过讲出来，尤其想知道，在意的那个人会不会也觉得这件事值得庆祝。',second:'比起把事情从头讲完，可能更盼着有人听到一半就笑起来。那份不用解释便能被领会的感觉，恰恰是这场谈话里最让人期待的地方。'}
+ if(v.jaw&&v.gap>.16)return {signal:'一时兴致很高，像是终于能畅快地说上几句。',title:'卸下一点拘束以后的畅快',first:'那股高兴有一点如释重负的意味。好像原来还在担心自己说的话没人接，真有人听懂了，藏了半天的兴致也就一下子涌了出来。'}
+ if(v.jaw&&v.eye>.3)return {signal:'兴致被勾起来了，像是很想跟上一句话。',title:'聊到一件想亲自参与的事',first:'这份反应里有种跃跃欲试的劲。像是刚好谈到自己也熟悉的一件事，想到几个可以接上的细节，就有点等不及把它们说出来。'}
+ if(v.smileSide||v.higher)return {signal:'笑意已经藏不住，还想看看谁先会意。',title:'这件开心事，想和懂的人分享'}
+ if(v.crease&&v.eye<.24)return {signal:'会心的笑里，有一点被理解的轻松。',title:'原来彼此想到了一处',first:'好像有一件解释了半天的事，终于有人只听几句就懂了。比起事情本身多有趣，可能更开心的是不用再费力证明自己的意思。'}
+}
+
+
 
 
 
@@ -1802,7 +2269,7 @@ function sidesReading(v,o,rs,ls){
  let key='alike',strong='',what='',meaning=''
  if(valid&&!v.away){
  if(v.pressedSide){key='press';strong=v.pressedSide;what='双唇压得较紧';meaning='克制'}
- else if(v.higher||v.smileSide){key='lip';strong=v.higher||v.smileSide;what=v.higher?'嘴角的位置较高':'嘴角上提更明显';meaning=o.m==='down'||o.taut||o.m==='purse'?'舒缓':'和悦'}
+ else if(v.higher||v.smileSide){key='lip';strong=v.higher||v.smileSide;what=v.higher?'嘴角的位置较高':'嘴角上提更明显';meaning=o.m==='down'||o.taut||o.m==='purse'?'舒缓':o.smile?'和悦':'保留'}
  else if(v.browSide){key='brow';strong=v.browSide;what='眉头收得更紧';meaning='认真'}
  else if(v.wider){key='eye';strong=v.wider;what='眼帘开得稍大';meaning='警觉'}
  else if(v.squintSide){key='squint';strong=v.squintSide;what='眼周收得较紧';meaning=o.smile?'含笑':'凝神'}
@@ -1819,13 +2286,13 @@ function sidesReading(v,o,rs,ls){
     if(strong!==side)return pickThree([upper[0],...own,...lower])
     if(key==='lip'&&!part.taut&&part.m!=='down'&&part.m!=='purse'){
       if(part.smile)return pickThree([lower[0],lower[1],lower[2],...own])
-      if(v.higher===side&&part.m==='plain'&&v.locals[side==='左'?1:0].lift>0)return pickThree(['温和','友好',upper[0],...own])
+      if(v.higher===side&&part.m==='plain')return pickThree(['观察','保留',upper[0],...own])
     }
     if(key==='press')return pickThree([...lower,...own])
     return pickThree([upper[0],upper[1],...own])
   }
   const dominant=strong===side
-  const terms=key==='lip'?(dominant?(meaning==='舒缓'?['温和','认真']:['友好','温和']):['谨慎','认真']):
+  const terms=key==='lip'?(dominant?(meaning==='舒缓'?['克制','认真']:meaning==='和悦'?['友好','温和']:['观察','保留']):['谨慎','认真']):
     key==='press'?(dominant?['紧张','谨慎']:['温和','认真']):
     key==='brow'?(dominant?['认真','紧张']:['温和','谨慎']):
     key==='eye'?(dominant?['警觉','认真']:['谨慎','温和']):
@@ -1834,7 +2301,7 @@ function sidesReading(v,o,rs,ls){
  }
 
  const result=[rs,ls].map((part,i)=>({...halfStory(v,part,i,{strong,what,meaning}),words:sideWords(part,i?'左':'右')}))
- const pair=strong?'人物'+strong+'侧'+what+'。'+(meaning==='和悦'?'这点好感像是不经意露出来的，心里或许比表现出来的更欣赏对方。':meaning==='舒缓'?'看来还有商量的余地，只是暂时不想先让步。':'这份'+meaning+'里透出一点顾虑，像是有件事还需要自己想一想。'):
+ const pair=strong?'人物'+strong+'侧'+what+'。'+(meaning==='和悦'?'这点好感像是不经意露出来的，心里或许比表现出来的更欣赏对方。':meaning==='保留'?'一高一低的弧度让反应显得含蓄，暂时还看不出倾向。':meaning==='舒缓'?'看来还有商量的余地，只是暂时不想先让步。':'这份'+meaning+'里透出一点顾虑，像是有件事还需要自己想一想。'):
  v.away?'两眼一起望向画面'+v.away+'边，'+(o.smile||v.up?'兴趣里还藏着一点会意的欢喜。':'像是在观察别人的反应，想等一个合适的时机再加入。'):
  '两侧的神情很接近。'+(o.m==='down'?'这点失落比气愤更明显，像是眼前的结果没能满足原有的期待。':o.taut||o.m==='purse'?'克制之中仍有牵挂，像有话想说，又不愿让一时的冲动把事情弄僵。':o.smile?'善意表达得很自然，愿意让对方感到自己是受欢迎的。':o.intent||v.raised?'这份认真里有些疑虑，像是听到了一个还需自己核实的说法。':'显得有耐心，愿意听别人讲完，自己的意见还留着。')
  const closing=strong?'公开一面和私下一面流露的程度不同。人物'+strong+'侧'+what+'，'+readName(strong)+'因此多了一点'+meaning+'。':
@@ -1844,6 +2311,7 @@ function sidesReading(v,o,rs,ls){
  return {result,pair,key,strong,what,meaning,closing}
 }
 function buildReading(m,v){
+ if(v.interplay)return stanceReading(v)
  if(!v.fine||!v.straight||v.away)v={...v,higher:'',smileSide:'',pressedSide:'',loft:'',browSide:'',squintSide:'',wider:''}
  const o=observe(v),rs=sideObservation(v,0),ls=sideObservation(v,1)
 
@@ -1852,6 +2320,12 @@ function buildReading(m,v){
  const where=v.away?'双眼望向画面'+v.away+'边':o.eye[2]
  const cue=(o.intent||v.raised?o.brow[2]+'，':'')+where+'，'+o.mouth[2]+(v.lipCurl&&o.m==='down'?'，下唇轻轻上顶':'')+'。'
  const style=opening(v,o)
+ if(v.grin&&o.m==='smile'&&!v.away&&!v.raised){
+  if(o.intent)style[3]=v.jaw?'高兴里还留着一句话':v.eye>=.25?'笑容里还带着专注':'笑开了，心思还在转'
+  else if(v.higher||v.smileSide)style[3]='会心的笑，藏不住了'
+  else if(v.jaw)style[3]=v.lift>.14?'笑意一下子铺开了':'兴致正浓，像要接话'
+  else if(v.crease)style[3]='笑意落在眼边'
+ }
  const head={kind:'head',name:'全脸 · 第一印象',title:style[3],text:cue+firstFeeling(o,v),words:o.words}
  const cards=[head,s.result[1],s.result[0],quarter(v,ls,1,true),quarter(v,ls,1,false),quarter(v,rs,0,true),quarter(v,rs,0,false)]
  const comparison=readingComparison(v,o,s,head)
@@ -1884,9 +2358,10 @@ function firstFeeling(o,v){
  if(o.intent||o.e==='narrow')return '像碰到一件费心的事，想得很仔细，迟迟没把握选定答案。'
  if(o.e==='wide')return '心里有些急，像是正等一个会影响自己决定的消息。'
  if(v.away)return '显得好奇，心思似乎被旁边一个意外的小插曲吸引过去了。'
- if(v.higher)return '像是对眼前的事颇有好感，却还不想让人一眼猜透自己的打算。'
+ if(v.higher)return '有一点回应，究竟认同多少还很难说。'
  return o.m==='part'?'像是已经想到要说什么，想趁现在把自己的意见也讲清楚。':o.m==='rest'?'像是愿意听下去，又在犹豫该怎样回答，才不至于辜负对方的期待。':'像在耐心等事情有了眉目，再决定自己该站在哪一边。'
 }
+
 
 
 // Page numbers refer to the printed Chinese edition, not the PDF page number.
@@ -1897,30 +2372,30 @@ const eyeEntries={
  glance:['同向的目光','警觉 认真 谨慎','双眼一同侧望'],
  wide:['目光显得警觉','警觉 坦率 认真','眼睛张得较开'],
  narrow:['凝视中的审慎','谨慎 警觉 认真','眼帘稍收，眼周也略显紧'],
- plain:['平静的注视','认真 温和 坦率','双眼自然睁开']
+ plain:['平静的注视','专注 平静 观察','双眼自然睁开']
 }
 const browEntries={
  drawn:['眉头紧收','紧张 忧虑 认真','眉头向下收紧'],
  raised:['眉头扬起','警觉 怀疑 认真','眉头上抬'],
  angled:['眉头低，眉梢高','紧张 不满 警觉','内端较低，外端上扬'],
  falling:['眉头高，眉梢低','忧虑 谨慎 认真','眉头抬高，眉梢向下'],
- arc:['眉线的弧度','温和 认真 坦率','两眉呈弧形'],
- level:['平直的眉线','温和 认真 坦率','眉线大致平直'],
+ arc:['眉线的弧度','平静 观察 认真','两眉呈弧形'],
+ level:['平直的眉线','平静 观察 认真','眉线大致平直'],
  soft:['眉梢略低','温和 谨慎 认真','眉梢略低于眉头'],
  unclear:['眉形未定','','']
 }
 const mouthEntries={
- speaking:['唇间留有空隙','温和 认真 谨慎','唇间微开，两端略高'],
+ speaking:['唇间留有空隙','专注 认真 观察','唇间微开，两端略高'],
  smile:['笑意舒展','快乐 友好 开朗','嘴角上提，双唇分开'],
  light:['含笑的唇角','温和 友好 和蔼','嘴角上提，笑意较轻'],
  lift:['略向上的唇线','温和 友好 乐观','唇角略高于唇线中央'],
  press:['紧抿的嘴唇','紧张 谨慎 防范','两唇压紧'],
  roll:['下唇内收','谨慎 认真 紧张','下唇向内收，唇缝很窄'],
  down:['下垂的嘴角','不满 沮丧 忧虑','两边嘴角向下'],
- purse:['唇心收拢','谨慎 认真 温和','唇中央收拢'],
- part:['双唇微启','温和 坦率 认真','双唇微分，唇角平缓'],
- rest:['唇间轻松','温和 认真 谨慎','唇间开合很轻'],
- plain:['平缓的唇线','认真 谨慎 温和','唇线平缓，嘴角起伏很小']
+ purse:['唇心收拢','谨慎 认真 保留','唇中央收拢'],
+ part:['双唇微启','观察 专注 认真','双唇微分，唇角平缓'],
+ rest:['唇间轻松','平静 观察 谨慎','唇间开合很轻'],
+ plain:['平缓的唇线','平静 观察 保留','唇线平缓，嘴角起伏很小']
 }
 const splitWords=entry=>entry[1]?entry[1].split(' '):[]
 function eyeKey(v){
@@ -2005,6 +2480,7 @@ function lowerReading(v,m,mouth){
  return cue+(v.nasal?'，鼻翼和上唇也一起提起':'')+'。'+(v.nasal&&['press','down','roll'].includes(m)?'那份不快里有些抵触，像是不愿接受已经摆在眼前的安排。':feeling)
 }
 function detailNotes(details,v,o){
+ if(v.interplay)return stanceDetails(details,v)
  const {b,e,m}=o
  const set=(index,title,text,relevant)=>Object.assign(details[index],{title,text,relevant:!!relevant})
  const lifted=b==='raised'||b==='falling'
@@ -2033,7 +2509,7 @@ function detailNotes(details,v,o){
 }
 
 // Only use impression terms supported by the visible expression.
-const expressionTerms='警觉 谨慎 认真 紧张 友好 温和 和蔼 欣喜 快乐 开朗 坦率 怀疑 防范 忧虑 不满 沮丧 坚决 乐观 无忧无虑 朝气蓬勃'.split(' ')
+const expressionTerms='警觉 谨慎 认真 紧张 友好 温和 和蔼 欣喜 快乐 开朗 坦率 怀疑 防范 忧虑 不满 沮丧 坚决 乐观 无忧无虑 朝气蓬勃 严肃 专注 直率 急切 审慎 戒备 愠怒 克制 不甘 较真 不耐 冷淡 抵触 迟疑 顾虑 委屈 隐忍 惊讶 失望 低落 沉默 疑虑 含蓄 保留 观察 平静 沉着 沉静'.split(' ')
 function pickThree(words){
  const list=[...new Set(words)].filter(x=>expressionTerms.includes(x))
  return list.slice(0,3).join(' ')
@@ -2133,6 +2609,7 @@ function uncertainBrow(base,m,f){
 }
 
 
+
 // Short paraphrases of the supplied edition, printed pp.2,40–41,63,67.
 // Type names refer to visible shapes. Folk meanings are attributed to the book.
 
@@ -2161,6 +2638,7 @@ function mouthFor(v){
  return null
 }
 function folkReading(raw){
+ if(raw.interplay)return stanceFolk(raw)
  // Match the mouth priority in regions.js. A minor roll score can coincide with a clear smile.
  const v={...raw}
  if(v.press){v.roll=false;v.pucker=false;v.up=false;v.grin=false;v.down=false}
@@ -2176,6 +2654,7 @@ function folkReading(raw){
  const chapters=applySign(v,reading,extendFolk(v),brow,mouth)
  return {motif:'民俗趣读',name,...reading,chapters,note}
 }
+
 
 let current=null,writing=false,timeout
 const screenOrder=[5,3,6,4]
@@ -2366,7 +2845,7 @@ function showReport(next){
   put('signEnding',folk?.ending||'');$('signClose').hidden=!folk?.ending
   if(folk?.heading)put('motif',folk.motif+' · '+folk.name)
   $('finishJump').hidden=$('synthesis').hidden=!end
-  put('editionNote',next.revision===24?'深度相面　·　v2.4':next.revision===23?'深度相面　·　v2.3 存档':'深度相面　·　历史记录')
+  put('editionNote',next.build==='2.4.2'&&next.revision===24?'深度相面　·　v2.4.2':next.revision===24?'深度相面　·　v2.4':next.revision===23?'深度相面　·　v2.3 存档':'深度相面　·　历史记录')
   for(const [id,field] of Object.entries(finishFields))put(id,end?.[field]||'')
   $('folio').replaceChildren(...(folk?.chapters||[]).map(({name,text})=>{
     const item=document.createElement('div'),label=document.createElement('h3'),body=document.createElement('p')
@@ -2385,16 +2864,19 @@ function reportFor(src,m){
     const f=framing(m,0,0,100),base=cropPhoto(src,m,f)
     const {details,v}=readDetails(m,f)
     const blocked=obviousOcclusions(base,details)
-    v.browUncertain=(!v.shapeReady&&!v.raised&&!v.browLow)||uncertainBrow(base,m,f)
+    v.browCovered=uncertainBrow(base,m,f)
+    v.browUncertain=(!v.shapeReady&&!v.raised&&!v.browLow)||v.browCovered
     v.eyesHidden=blocked[1];v.browHidden=blocked[0]||v.browUncertain;v.mouthHidden=blocked[2]
     if(v.browHidden){v.raised=false;v.browLow=false;v.browLift=false;v.loft='';v.arc='';v.space=.82;v.slope=0;v.curve=0;v.browSide=''}
     if(blocked[1]){v.away='';v.eye=.3;v.wider='';v.squintSide=''}
     if(blocked[2]){v.roll=false;v.nasal=false;v.grin=false;v.up=false;v.down=false;v.press=false;v.pucker=false;v.higher='';v.gap=0;v.level=false;v.lipCurl=false;v.smileSide='';v.pressedSide=''}
+    v.interplay=expressionContext(v,m.runs,blocked)
     const next=buildReading(m,v)
     next.cards.forEach(c=>c.image=pieces(base,c,f))
     detailNotes(details,v,observe(v))
     applyOcclusion(next,details,blocked)
     for(const c of details)c.image=cropDetail(base,c.rect)
+    next.build='2.4.2'
     next.details=details
     next.folk=folkReading(v)
     return next
@@ -2507,7 +2989,7 @@ function makeSheet(report){
     g.fillStyle='#c9b492';g.fillRect(65,y,950,2)
   }
   g.fillStyle=ink;g.fillRect(0,0,width,122)
-  row(report.revision===24?'深度相面  v2.4':report.revision===23?'深度相面  v2.3':'深度相面',68,61,352,42,gold,2)
+  row(report.build==='2.4.2'&&report.revision===24?'深度相面  v2.4.2':report.revision===24?'深度相面  v2.4':report.revision===23?'深度相面  v2.3':'深度相面',68,61,352,42,gold,2)
   row((report.demo?'示例　·　':'')+(book?'面孔的划区解读':'此刻的心理印象'),1010,61,490,28,gold,1,'right')
   const first=cards[0]
   let y=175
@@ -2776,6 +3258,7 @@ async function storeReport(next){
   record.comparison=next.comparison
   record.finale=next.finale
   record.revision=next.revision
+  record.build=next.build
   record.edition=next.edition
   record.mode=next.mode
   record.challenge=next.challenge
