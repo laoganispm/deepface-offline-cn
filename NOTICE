@@ -1,0 +1,20 @@
+深度相面 · DeepFace v2.4.1
+Licensed under the Apache License 2.0. See LICENSE.
+The product is an independent recreational project.
+
+Third-party components
+* MediaPipe Tasks Vision 0.10.21, Google LLC / The MediaPipe Authors, Apache-2.0.
+  https://www.npmjs.com/package/@mediapipe/tasks-vision/v/0.10.21
+  Its JS modules and WebAssembly SIMD runtime are gzip-compressed for offline use.
+* Face Landmarker float16 v1, Google, MediaPipe. Distributed unchanged.
+  https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task
+  Face Mesh V2 model card (Apache-2.0):
+  https://storage.googleapis.com/mediapipe-assets/Model%20Card%20MediaPipe%20Face%20Mesh%20V2.pdf
+* astronaut.jpg: NASA, Eileen Collins photograph, public domain. For demonstration only.
+  No endorsement by the person or NASA is implied.
+  https://images-assets.nasa.gov/image/S99-00858/S99-00858~orig.jpg
+  https://images.nasa.gov/details/S99-00858
+* venus.jpg: Sandro Botticelli, The Birth of Venus (detail), 15th century.
+  A public-domain reproduction displayed in an oval and reflected by the interface.
+  https://commons.wikimedia.org/wiki/File:Venus_botticelli_detail.jpg
+  https://upload.wikimedia.org/wikipedia/commons/b/b0/Venus_botticelli_detail.jpg
